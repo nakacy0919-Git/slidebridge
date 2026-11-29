@@ -1,4 +1,4 @@
-const CACHE='slidebridge-shell-v3';
+const CACHE='slidebridge-shell-v4';
 const shell=['./','./index.html','./powerpoint.js','./slidebridge-remote.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(shell)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('slidebridge-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
