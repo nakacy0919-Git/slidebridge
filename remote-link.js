@@ -29,11 +29,11 @@ export class RemoteHost{
    if(m.type==='ping'){this.send({type:'pong',nonce:Number.isSafeInteger(m.nonce)?m.nonce:0});return}
    if(validCommand(m)){if(m.seq<=lastSeq)return;lastSeq=m.seq;const drawing=draw.has(m.action);if(drawing&&['pointer','inkMove'].includes(m.action)){if(now-lastDraw<30)return;lastDraw=now}else if(!drawing){if(now-lastNav<160)return;lastNav=now}
     try{this.command(m);if(!drawing)this.publish()}catch{}return}
-   if(m.type==='thumbnail'&&Number.isInteger(m.index)&&m.index>=0&&m.index<500&&inFlight<4){inFlight++;const index=m.index;Promise.resolve(this.thumbnail(index)).then(src=>{if(!closed&&this.conn===c)this.send({type:'thumbnail',index,src:typeof src==='string'&&src.length<200000?src:null})}).catch(()=>{if(this.conn===c)this.send({type:'thumbnail',index,src:null})}).finally(()=>inFlight--)}
+   if(m.type==='thumbnail'&&Number.isInteger(m.index)&&m.index>=0&&m.index<500&&inFlight<4){inFlight++;const index=m.index;Promise.resolve(this.thumbnail(index)).then(src=>{if(!closed&&this.conn===c)this.send({type:'thumbnail',index,src:typeof src==='string'&&src.length<60000?src:null})}).catch(()=>{if(this.conn===c)this.send({type:'thumbnail',index,src:null})}).finally(()=>inFlight--)}
    else if(m.type==='sync'&&now-lastNav>=160){lastNav=now;this.publish(true)}
   })
  }
- send(msg){if(this.conn?.open){try{if(this.conn.dataChannel?.bufferedAmount>1024*1024)return;this.conn.send(msg)}catch{}}}
- publish(force=false){if(!this.conn?.open)return;try{const manifest=this.manifest(),key=JSON.stringify(manifest);if(force||key!==this.lastManifest){this.lastManifest=key;this.send({type:'manifest',...manifest})}this.send({type:'state',...this.state()})}catch{}}
+ send(msg){if(this.conn?.open){try{if(this.conn.dataChannel?.bufferedAmount>1024*1024)return false;this.conn.send(msg);return true}catch{}}return false}
+ publish(force=false){if(!this.conn?.open)return;try{const manifest=this.manifest(),key=JSON.stringify(manifest);if(force||key!==this.lastManifest){const {slides,apps,...meta}=manifest;const revision=(this.revision||0)+1;this.revision=revision;let ok=this.send({type:'manifestStart',revision,...meta,slideCount:slides.length,appCount:apps.length});for(const [name,items] of [['slides',slides],['apps',apps]])for(let offset=0;ok&&offset<items.length;offset+=20)ok=this.send({type:'manifestPart',revision,name,offset,items:items.slice(offset,offset+20)});if(ok)ok=this.send({type:'manifestEnd',revision});if(!ok)return;this.lastManifest=key}this.send({type:'state',...this.state()})}catch{}}
  stop(){this.generation++;clearTimeout(this.timer);clearInterval(this.interval);const p=this.peer;this.peer=null;const c=this.conn;this.conn=null;if(c)try{c.close()}catch{};for(const x of this.pending)try{x.close()}catch{}this.pending.clear();if(p)try{p.destroy()}catch{}this.lastManifest='';this.secret='';this.id='';this.onDisconnect?.()}
 }
