@@ -1,3 +1,4 @@
+import {openBoundedZip} from './bounded-zip.js';
 // Static, local-only PowerPoint importer. Approximate preview; PDF can replace slide images.
 const all=(n,k)=>Array.from(n?.getElementsByTagNameNS('*',k)||[]);
 const one=(n,k)=>all(n,k)[0];
@@ -8,30 +9,28 @@ const relId=n=>n?.getAttributeNS('http://schemas.openxmlformats.org/officeDocume
 const number=(n,k,d=0)=>Number(attr(n,k,d));
 const resolve=(base,target)=>{const a=target.startsWith('/')?[]:base.split('/').slice(0,-1);for(const p of target.split('/')){if(!p||p==='.')continue;if(p==='..')a.pop();else a.push(p)}return a.join('/')};
 const relPath=p=>p.replace(/([^/]+)$/,'_rels/$1.rels');
-const xml=s=>{const d=new DOMParser().parseFromString(s,'application/xml');if(d.querySelector('parsererror'))throw Error('PowerPoint XMLを読み取れません');return d};
+const xml=s=>{if(s.length>8*1024*1024||/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(s))throw Error('PPTX XMLの安全性チェックに失敗しました');const d=new DOMParser().parseFromString(s,'application/xml');if(d.querySelector('parsererror'))throw Error('PowerPoint XMLを読み取れません');return d};
 const http=s=>{try{const u=new URL(s);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null}catch{return null}};
-let zipLib;
 async function script(url,name){if(window[name])return window[name];await new Promise((res,rej)=>{const s=document.createElement('script');s.src=url;s.onload=res;s.onerror=()=>rej(Error('ライブラリを読み込めません。通信を確認してください。'));document.head.append(s)});return window[name]}
 export async function readPptx(file,progress=()=>{}){
  if(file.size>150*1024*1024)throw Error('150MB以下のPPTXを使用してください');
- zipLib ||= await script('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js','JSZip');
- const z=await zipLib.loadAsync(await file.arrayBuffer());
+ const z=openBoundedZip(await file.arrayBuffer());
  const get=async p=>z.file(p)?xml(await z.file(p).async('string')):null;
  const rels=async p=>new Map(all(await get(relPath(p)),'Relationship').map(r=>[attr(r,'Id'),{target:attr(r,'Target'),type:attr(r,'Type'),external:attr(r,'TargetMode')==='External'}]));
  const related=(map,p,kind)=>{const r=[...map.values()].find(x=>x.type.endsWith('/'+kind)&&!x.external);return r?resolve(p,r.target):null};
  const pp='ppt/presentation.xml',pres=await get(pp),pr=await rels(pp);
  if(!pres)throw Error('PPTXではありません');
  const sz=one(pres,'sldSz'),w=number(sz,'cx',12192000),h=number(sz,'cy',6858000);
- if(w<=0||h<=0)throw Error('スライドサイズが不正です');
+ if(!Number.isFinite(w)||!Number.isFinite(h)||w<10000||h<10000||w>100000000||h>100000000||w/h>10||h/w>10)throw Error('スライドサイズが不正です');
  const ids=all(pres,'sldId');if(!ids.length||ids.length>500)throw Error('1〜500枚のPPTXを使用してください');
- const results=[],group=crypto.randomUUID(),base=file.name.replace(/\.pptx$/i,'');
+ const results=[];let renderedBytes=0;const group=crypto.randomUUID(),base=file.name.replace(/\.pptx$/i,'');
  const palette={dk1:'000000',lt1:'FFFFFF',dk2:'223344',lt2:'EEEEEE',accent1:'4472C4',accent2:'ED7D31',accent3:'A5A5A5',accent4:'FFC000',accent5:'5B9BD5',accent6:'70AD47',tx1:'000000',bg1:'FFFFFF',tx2:'223344',bg2:'EEEEEE'};
  const theme=await get('ppt/theme/theme1.xml');for(const t of Array.from(one(theme,'clrScheme')?.children||[])){const v=t.firstElementChild;palette[t.localName]=attr(v,'lastClr',attr(v,'val',palette[t.localName]))}palette.tx1=palette.dk1;palette.bg1=palette.lt1;palette.tx2=palette.dk2;palette.bg2=palette.lt2;
  function color(n,fallback){if(!n)return fallback;const sr=one(n,'srgbClr'),sc=one(n,'schemeClr'),sys=one(n,'sysClr');const v=sr?attr(sr,'val'):sc?palette[attr(sc,'val')]:sys?attr(sys,'lastClr'):null;return /^[0-9a-f]{6}$/i.test(v||'')?'#'+v:fallback}
  function box(n){const x=one(child(n,'spPr')||child(n,'grpSpPr')||n,'xfrm');if(!x)return null;const o=child(x,'off'),e=child(x,'ext');if(!o||!e)return null;return [number(o,'x'),number(o,'y'),number(e,'cx'),number(e,'cy'),number(x,'rot')/60000]}
  const ph=n=>one(n,'ph');
  function placeholder(n,layout,master){const p=ph(n);if(!p)return null;const idx=attr(p,'idx','0'),typ=attr(p,'type','obj');for(const doc of [layout,master]){const sp=all(doc,'sp').find(x=>{const q=ph(x);return q&&(attr(q,'idx','0')===idx||attr(q,'type','obj')===typ)&&box(x)});if(sp)return sp}return null}
- async function picData(path){const f=z.file(path);if(!f)return null;const ext=path.split('.').pop().toLowerCase(),mime={jpg:'jpeg',jpeg:'jpeg',png:'png',gif:'gif',webp:'webp',bmp:'bmp'}[ext];if(!mime)return null;const data='data:image/'+mime+';base64,'+await f.async('base64');return await new Promise(res=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>res(null);im.src=data})}
+ async function picData(path){const f=z.file(path);if(!f)return null;const ext=path.split('.').pop().toLowerCase(),mime={jpg:'jpeg',jpeg:'jpeg',png:'png',gif:'gif',webp:'webp',bmp:'bmp'}[ext];if(!mime)return null;const bytes=await f.async('uint8array');if(bytes.length>24*1024*1024)throw Error('PPTX内の画像が24MBを超えています');const data=URL.createObjectURL(new Blob([bytes],{type:'image/'+mime}));try{return await new Promise(res=>{const im=new Image();im.onload=()=>{if(im.naturalWidth*im.naturalHeight>40000000)res(null);else res(im)};im.onerror=()=>res(null);im.src=data})}finally{URL.revokeObjectURL(data)}}
  function lines(ctx,text,max){const out=[];for(const p of text.split('\n')){let l='';for(const token of p.match(/\S+\s*|\s+/g)||['']){if(ctx.measureText(l+token).width>max&&l){out.push(l.trimEnd());l=''}if(ctx.measureText(token).width>max){for(const c of token){if(ctx.measureText(l+c).width>max&&l){out.push(l);l=''}l+=c}}else l+=token}out.push(l.trimEnd())}return out}
  for(let i=0;i<ids.length;i++){
   const r=pr.get(relId(ids[i]));if(!r||r.external)throw Error('スライド順を取得できません');
@@ -40,7 +39,7 @@ export async function readPptx(file,progress=()=>{}){
   const lp=related(rr,path,'slideLayout'),layout=lp?await get(lp):null,lr=lp?await rels(lp):new Map(),mp=lp?related(lr,lp,'slideMaster'):null,master=mp?await get(mp):null,mr=mp?await rels(mp):new Map();
   const notePath=related(rr,path,'notesSlide'),nd=notePath?await get(notePath):null;
   const notes=all(nd,'sp').filter(s=>attr(ph(s),'type')==='body').flatMap(s=>all(s,'p').map(p=>all(p,'t').map(t=>t.textContent).join(''))).join('\n');
-  const links=new Map(),hotspots=[];const add=(u,label)=>{const v=http(u);if(v&&!links.has(v))links.set(v,{url:v,title:label?.trim().slice(0,120)||new URL(v).hostname});return v};
+  const links=new Map(),hotspots=[];const add=(u,label)=>{const v=http(u);if(v&&v.length<=4096&&links.size<100&&!links.has(v))links.set(v,{url:v,title:label?.trim().slice(0,120)||new URL(v).hostname});return v&&links.has(v)?v:null};
   for(const sp of all(doc,'sp'))for(const para of all(sp,'p')){const text=all(para,'t').map(t=>t.textContent).join('');for(const a of all(para,'hlinkClick')){const l=rr.get(relId(a));if(l?.external)add(l.target,text)}for(const u of text.match(/https:\/\/[^\s<>"'、。]+/g)||[])add(u.replace(/[),.;]+$/,''),text===u?'':text)}
   for(const sp of Array.from(one(doc,'spTree')?.children||[])){if(!['sp','pic'].includes(sp.localName))continue;const b=box(sp)||box(placeholder(sp,layout,master));if(!b)continue;const label=all(sp,'t').map(t=>t.textContent).join('')||attr(one(sp,'cNvPr'),'name');const found=new Set();for(const click of all(sp,'hlinkClick')){const l=rr.get(relId(click));if(l?.external){const u=add(l.target,label);if(u)found.add(u)}}for(const raw of label.match(/https:\/\/[^\s<>"'、。]+/g)||[]){const u=add(raw.replace(/[),.;]+$/,''),label===raw?'':label);if(u)found.add(u)}if(found.size===1&&!b[4]){const x=Math.max(0,b[0]/w),y=Math.max(0,b[1]/h),right=Math.min(1,(b[0]+b[2])/w),bottom=Math.min(1,(b[1]+b[3])/h);if(right>x&&bottom>y){const url=[...found][0];hotspots.push({url,title:links.get(url).title,x,y,w:right-x,h:bottom-y})}}}
   for(const l of rr.values())if(l.external&&l.type.endsWith('/hyperlink'))add(l.target,'');
@@ -69,7 +68,7 @@ export async function readPptx(file,progress=()=>{}){
   }}
   if(attr(doc.documentElement,'showMasterSp')!=='0'){if(master)await drawTree(master,mr,mp,true);if(layout)await drawTree(layout,lr,lp,true)}
   await drawTree(doc,rr,path);if(one(doc,'timing')||one(doc,'transition'))complex=true;
-  results.push({id:crypto.randomUUID(),type:'pptx',title:title.slice(0,200),notes,src:canvas.toDataURL('image/jpeg',.94),sourceGroup:group,sourceName:file.name,sourceIndex:i+1,links:[...links.values()],hotspots,aspect:w/h,approximate:true,complex});
+  const src=canvas.toDataURL('image/jpeg',.94);renderedBytes+=src.length;if(renderedBytes>100*1024*1024)throw Error('スライド画像の合計が上限を超えました。資料を分割してください');results.push({id:crypto.randomUUID(),type:'pptx',title:title.slice(0,200),notes:notes.slice(0,12000),src,sourceGroup:group,sourceName:file.name,sourceIndex:i+1,links:[...links.values()],hotspots,aspect:w/h,approximate:true,complex});
   canvas.width=canvas.height=0;progress(i+1,ids.length);
  }
  return results;
