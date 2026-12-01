@@ -14,7 +14,7 @@ export function animationPlan(doc){
  const main=all(timing,'cTn').find(n=>attr(n,'nodeType')==='mainSeq');
  const interactive=all(timing,'cTn').filter(n=>attr(n,'nodeType')==='interactiveSeq');if(interactive.length)warnings.add('個別トリガーは未対応');
  const isEffect=n=>['clickEffect','withEffect','afterEffect'].includes(attr(n,'nodeType'))||!!attr(n,'presetClass');
- function collectEffects(n,out){if(!n||attr(n,'nodeType')==='interactiveSeq')return;if(n.localName==='cTn'&&isEffect(n)){out.push(n);return}for(const c of Array.from(n.children||[]))collectEffects(c,out)}
+ function collectEffects(n,out){if(!n||attr(n,'nodeType')==='interactiveSeq')return;if(n.localName==='cTn'&&(isEffect(n)||timingChildren(n).some(c=>['set','animEffect'].includes(c.localName)))){out.push(n);return}for(const c of Array.from(n.children||[]))collectEffects(c,out)}
  function condition(n){return kids(child(n,'stCondLst'),'cond').some(c=>attr(c,'delay')==='indefinite'||['onNext','onClick'].includes(attr(c,'evt')))}
  function duration(n){const vals=[n,...all(n,'cTn')].map(t=>Number(attr(t,'dur'))).filter(v=>Number.isFinite(v)&&v>=20&&v<=10000);return vals.length?Math.max(...vals):300}
  function keysFor(t){const id=attr(t,'spid'),s=shapes.get(id);if(!s||!id||all(s,'media').length||all(s,'videoFile').length||all(t,'graphicEl').length||all(t,'subSp').length){warnings.add('一部の図表・動画・対象図形は未対応');return []}
