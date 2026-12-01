@@ -30,7 +30,7 @@ export function openBoundedZip(buffer){
  const {entries,bytes}=inspectZip(buffer);
  return {file(name){const entry=entries.get(name);if(!entry||name.endsWith('/'))return null;return {
   async async(kind){
-   const {method,data,compressed,plain}=entry,limit=Math.min(kind==='string'?8*MiB:64*MiB,plain);
+   const {method,data,compressed,plain}=entry,limit=Math.min(kind==='string'?8*MiB:kind==='media'?LIMITS.mediaBytes:64*MiB,plain);
    if(plain>limit)throw Error('PPTX内の展開対象が大きすぎます');
    let out;
    if(method===0)out=bytes.slice(data,data+compressed);
@@ -39,7 +39,7 @@ export function openBoundedZip(buffer){
     const reader=stream.getReader();out=new Uint8Array(plain);let used=0;try{while(true){const {done,value}=await reader.read();if(done)break;if(used+value.byteLength>limit){await reader.cancel();throw Error('PPTXの展開サイズ上限を超えました')}out.set(value,used);used+=value.byteLength}if(used!==plain)throw Error('PPTXの展開サイズが一致しません')}finally{reader.releaseLock()}
    }
    if(kind==='string')return new TextDecoder('utf-8',{fatal:true}).decode(out);
-   if(kind==='uint8array')return out;
+   if(kind==='uint8array'||kind==='media')return out;
    throw Error('Unsupported ZIP output');
   }
  }}}

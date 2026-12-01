@@ -1,8 +1,8 @@
-export const LIMITS=Object.freeze({pptxSlides:500,remoteSlides:50000,bytes:300*1024*1024,source:300*1024*1024,backup:384*1024*1024,notes:12000,links:100,linkLength:4096,imageBytes:20*1024*1024});
+export const LIMITS=Object.freeze({pptxSlides:500,remoteSlides:50000,bytes:300*1024*1024,source:300*1024*1024,backup:800*1024*1024,mediaBytes:300*1024*1024,mediaCount:16,notes:12000,links:100,linkLength:4096,imageBytes:20*1024*1024});
 export function safeURL(value){if(typeof value!=='string'||value.length>LIMITS.linkLength)throw Error('URLの長さが上限を超えています');const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password)throw Error('HTTPS URLを指定してください');return u.href}
 export function validateProject(p,{preserve=false,makeId=()=>crypto.randomUUID()}={}){
  if(!p||typeof p!=='object'||p.format!=='slidebridge-v1'||!Array.isArray(p.slides))throw Error('SlideBridge形式が不正です');
- let total=0;const ids=new Map(),used=new Set(),items=[];
+ let total=0,mediaTotal=0;const ids=new Map(),used=new Set(),items=[];
  const str=(v,n,d='')=>typeof v==='string'?v.slice(0,n):d;
  const link=l=>{try{return {url:safeURL(l?.url),title:str(l?.title,120,l.url.slice(0,120))}}catch{return null}};
  for(const s of p.slides){
@@ -15,6 +15,7 @@ export function validateProject(p,{preserve=false,makeId=()=>crypto.randomUUID()
    const index=Number(s.sourceIndex),count=Number(s.sourceCount||index);
    if(!Number.isInteger(index)||!Number.isInteger(count)||index<1||count<index||count>LIMITS.pptxSlides)throw Error('PowerPointページ情報が不正です');
    a.sourceIndex=index;a.sourceCount=count;const aspect=Number(s.aspect);a.aspect=Number.isFinite(aspect)&&aspect>=.1&&aspect<=10?aspect:16/9;a.approximate=!!s.approximate;a.complex=!!s.complex;
+   a.videos=validateVideos(s.videos);mediaTotal+=a.videos.reduce((n,v)=>n+v.blob.size,0);if(mediaTotal>LIMITS.mediaBytes)throw Error('動画の合計が300MiBを超えています');a.videoWarnings=Array.isArray(s.videoWarnings)?s.videoWarnings.slice(0,LIMITS.mediaCount).map(v=>str(v,160)).filter(Boolean):[];
    a.links=(Array.isArray(s.links)?s.links:[]).slice(0,LIMITS.links).map(link).filter(Boolean);
    a.hotspots=(Array.isArray(s.hotspots)?s.hotspots:[]).slice(0,LIMITS.links).flatMap(h=>{const l=link(h);if(!l)return [];const [x,y,w,hh]=[h.x,h.y,h.w,h.h].map(Number);if(![x,y,w,hh].every(Number.isFinite)||x<0||y<0||w<=0||hh<=0||x+w>1.00001||y+hh>1.00001)return [];return [{...l,x,y,w,h:hh}]});
   }
@@ -23,7 +24,7 @@ export function validateProject(p,{preserve=false,makeId=()=>crypto.randomUUID()
  for(const {a,from} of items)if(ids.has(from))a.fromSlide=ids.get(from);
  return {name:str(p.name,200,'講演')||'講演',keep:preserve&&p.keep===true,slides:items.map(o=>o.a)};
 }
-export function assertProjectSize(slides){if(slides.reduce((n,s)=>n+(s.src?.length||0),0)>LIMITS.bytes||slides.some(s=>s.src?.length>LIMITS.imageBytes))throw Error('画像の保存容量（合計300MiBまたは1枚20MiB）を超えました。不要な資料を削除するか分割してください');}
+export function assertProjectSize(slides){if(slides.reduce((n,s)=>n+(s.videos||[]).reduce((z,v)=>z+v.blob.size,0),0)>LIMITS.mediaBytes)throw Error('動画の合計が300MiBを超えています');if(slides.reduce((n,s)=>n+(s.src?.length||0),0)>LIMITS.bytes||slides.some(s=>s.src?.length>LIMITS.imageBytes))throw Error('画像の保存容量（合計300MiBまたは1枚20MiB）を超えました。不要な資料を削除するか分割してください');}
 
 // Fit rendered slide to the remaining per-page budget; preserve resolution first.
 export function encodeSlide(canvas,budget){
@@ -34,3 +35,9 @@ export function encodeSlide(canvas,budget){
   const next=document.createElement('canvas');next.width=w;next.height=h;try{const ctx=next.getContext('2d',{alpha:false});ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.drawImage(canvas,0,0,w,h)}catch(e){next.width=next.height=0;throw e}if(work!==canvas)work.width=work.height=0;work=next;
  }throw Error('画像の保存容量が不足しています。不要な資料を削除するか分割してください');}finally{if(work!==canvas)work.width=work.height=0;}
 }
+
+export const VIDEO_MIMES=Object.freeze({mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime',ogv:'video/ogg'});
+const videoTypes=new Set(Object.values(VIDEO_MIMES));
+export function mediaBox(x,y,w,h){const a=[x,y,w,h].map(Number);return a.every(Number.isFinite)&&a[0]>=0&&a[1]>=0&&a[2]>0&&a[3]>0&&a[0]+a[2]<=1.00001&&a[1]+a[3]<=1.00001?{x:a[0],y:a[1],w:a[2],h:a[3]}:null}
+function decodeVideo(src){if(typeof src!=='string'||src.length>Math.ceil(LIMITS.mediaBytes/3)*4+64)throw Error('動画データが大きすぎます');const comma=src.indexOf(','),header=src.slice(0,comma),mime=header.slice(5,-7);if(comma<0||header!=='data:'+mime+';base64'||!videoTypes.has(mime))throw Error('動画形式が不正です');const chunks=[];let size=0;for(let p=comma+1;p<src.length;p+=65536){const a=atob(src.slice(p,p+65536)),b=new Uint8Array(a.length);for(let i=0;i<a.length;i++)b[i]=a.charCodeAt(i);size+=b.length;if(size>LIMITS.mediaBytes)throw Error('動画データが大きすぎます');chunks.push(b)}return new Blob(chunks,{type:mime})}
+export function validateVideos(list){if(list==null)return [];if(!Array.isArray(list)||list.length>LIMITS.mediaCount)throw Error('動画データの件数が不正です');let sum=0;return list.map(v=>{const r=mediaBox(v?.x,v?.y,v?.w,v?.h);if(!r)throw Error('動画位置が不正です');const blob=v.blob instanceof Blob?v.blob:decodeVideo(v.data);if(!videoTypes.has(blob.type)||blob.size<1||blob.size>LIMITS.mediaBytes||(sum+=blob.size)>LIMITS.mediaBytes)throw Error('動画形式または容量が不正です');return {...r,blob,title:typeof v.title==='string'?v.title.slice(0,120):'動画'}})}
