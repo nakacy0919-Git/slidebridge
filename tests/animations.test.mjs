@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {animationPlan,animationNavigation,frameSource} from '../animations.js';
+function node(localName,attrs={},children=[]){return {localName,children,getAttribute:k=>attrs[k]??null,getElementsByTagNameNS:(_,k)=>children.flatMap(c=>[...(c.localName===k?[c]:[]),...c.getElementsByTagNameNS('*',k)])}}
+const shape=id=>node('sp',{},[node('nvSpPr',{},[node('cNvPr',{id})])]);
+const effect=(id,kind,trigger)=>node('cTn',{presetClass:kind,nodeType:trigger},[node('spTgt',{spid:id})]);
+const doc=(effects)=>node('sld',{},[node('spTree',{},[shape('1'),shape('2')]),node('timing',{},effects)]);
+test('click groups reveal and hide shapes, with-effect groups together',()=>{const p=animationPlan(doc([effect('1','entr','clickEffect'),effect('2','entr','withEffect'),effect('1','exit','clickEffect')]));assert.deepEqual(p.states.map(s=>[...s]),[['1','2'],[],['1']]);assert.equal(animationPlan(doc([effect('1','emph','clickEffect')])).states.length,0)});
+test('next and previous navigate builds before slides',()=>{const slides=[{src:'final',animationFrames:['initial','one']},{src:'next'}];assert.equal(frameSource(slides[0],1),'one');assert.deepEqual(animationNavigation(slides,0,0,1),{index:0,build:1});assert.deepEqual(animationNavigation(slides,0,2,1),{index:1,build:0});assert.deepEqual(animationNavigation(slides,1,0,-1),{index:0,build:2})});

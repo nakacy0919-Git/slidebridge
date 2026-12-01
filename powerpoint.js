@@ -1,4 +1,5 @@
 import {openBoundedZipFile} from './bounded-zip.js';
+import {animationPlan,shapeId} from './animations.js';
 import {LIMITS,encodeSlide,VIDEO_MIMES,mediaBox} from './security.js';
 // Static, local-only PowerPoint importer. Approximate preview; PDF can replace slide images.
 const all=(n,k)=>Array.from(n?.getElementsByTagNameNS('*',k)||[]);
@@ -49,10 +50,10 @@ export async function readPptx(file,progress=()=>{},budget=LIMITS.bytes){
   const title=all(titleShape,'t').map(t=>t.textContent).join('')||all(doc,'t')[0]?.textContent||base+' · '+(i+1);
   const canvas=document.createElement('canvas'),scale=Math.min(1920/w,1200/h);canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));const c=canvas.getContext('2d',{alpha:false});c.scale(scale,scale);
   const bg=one(doc,'bg')||one(layout,'bg')||one(master,'bg');c.fillStyle=color(child(one(bg,'bgPr'),'solidFill'),'#ffffff');c.fillRect(0,0,w,h);
-  let complex=false;
+  let complex=false,hiddenShapes=new Set();const animation=animationPlan(doc);
   async function drawTree(d,map,p,isBase=false){const tree=one(d,'spTree');for(const s of Array.from(tree?.children||[])){
    if(['nvGrpSpPr','grpSpPr'].includes(s.localName))continue;
-   if(isBase&&ph(s))continue;
+   if(isBase&&ph(s))continue;if(!isBase&&hiddenShapes.has(shapeId(s)))continue;
    if(!['sp','pic','cxnSp'].includes(s.localName)){complex=true;continue}
    const inherited=placeholder(s,layout,master),b=box(s)||box(inherited);if(!b){complex=true;continue}
    const [x,y,bw,bh,rot]=b;if(bw<=0||bh<=0)continue;
@@ -65,12 +66,11 @@ export async function readPptx(file,progress=()=>{},budget=LIMITS.bytes){
     const fill=child(props,'solidFill'),ln=child(props,'ln'),stroke=color(child(ln,'solidFill'),null),geom=attr(child(props,'prstGeom'),'prst','rect');
     c.beginPath();if(geom==='ellipse')c.ellipse(bw/2,bh/2,bw/2,bh/2,0,0,2*Math.PI);else if(s.localName==='cxnSp'){c.moveTo(0,0);c.lineTo(bw,bh)}else c.rect(0,0,bw,bh);if(fill){c.fillStyle=color(fill,'#ffffff');c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=number(ln,'w',12700);c.stroke()}if(!['rect','ellipse','line'].includes(geom))complex=true;
     const tx=child(s,'txBody'),bp=child(tx,'bodyPr'),pad=number(bp,'lIns',91440),right=number(bp,'rIns',91440);let yy=number(bp,'tIns',45720);
-    for(const para of children(tx,'p')){const text=all(para,'t').map(t=>t.textContent).join('');if(!text){yy+=200000;continue}const pp=child(para,'pPr'),rp=one(para,'rPr')||child(pp,'defRPr'),ip=one(inherited,'defRPr'),isTitle=['title','ctrTitle'].includes(attr(ph(s),'type'));const pt=number(rp,'sz',number(ip,'sz',isTitle?3200:2000))/100*12700;const family=attr(one(rp,'latin'),'typeface',attr(one(ip,'latin'),'typeface','Arial')).replace(/["\\]/g,'');c.font=(attr(rp,'b')==='1'?'bold ':'')+pt+'px "'+family+'", sans-serif';c.fillStyle=color(child(rp,'solidFill')||child(ip,'solidFill'),'#172033');c.textBaseline='top';const align=attr(pp,'algn',isTitle?'l':'l');c.textAlign=align==='ctr'?'center':align==='r'?'right':'left';const xx=align==='ctr'?bw/2:align==='r'?bw-right:pad;for(const line of lines(c,text,Math.max(1,bw-pad-right))){c.fillText(line,xx,yy);yy+=pt*1.2}}
+    let paragraphIndex=0;for(const para of children(tx,'p')){const hideParagraph=!isBase&&hiddenShapes.has(shapeId(s)+':'+paragraphIndex++);const text=all(para,'t').map(t=>t.textContent).join('');if(!text){yy+=200000;continue}const pp=child(para,'pPr'),rp=one(para,'rPr')||child(pp,'defRPr'),ip=one(inherited,'defRPr'),isTitle=['title','ctrTitle'].includes(attr(ph(s),'type'));const pt=number(rp,'sz',number(ip,'sz',isTitle?3200:2000))/100*12700;const family=attr(one(rp,'latin'),'typeface',attr(one(ip,'latin'),'typeface','Arial')).replace(/["\\]/g,'');c.font=(attr(rp,'b')==='1'?'bold ':'')+pt+'px "'+family+'", sans-serif';c.fillStyle=color(child(rp,'solidFill')||child(ip,'solidFill'),'#172033');c.textBaseline='top';const align=attr(pp,'algn',isTitle?'l':'l');c.textAlign=align==='ctr'?'center':align==='r'?'right':'left';const xx=align==='ctr'?bw/2:align==='r'?bw-right:pad;for(const line of lines(c,text,Math.max(1,bw-pad-right))){if(!hideParagraph)c.fillText(line,xx,yy);yy+=pt*1.2}}
    }c.restore();
   }}
   if(attr(doc.documentElement,'showMasterSp')!=='0'){if(master)await drawTree(master,mr,mp,true);if(layout)await drawTree(layout,lr,lp,true)}
-  await drawTree(doc,rr,path);if(one(doc,'timing')||one(doc,'transition'))complex=true;
-  const src=encodeSlide(canvas,Math.floor((budget-renderedBytes)/(ids.length-i)));renderedBytes+=src.length;results.push({id:crypto.randomUUID(),type:'pptx',title:title.slice(0,200),notes:notes.slice(0,12000),src,sourceGroup:group,sourceName:file.name,sourceIndex:i+1,links:[...links.values()],hotspots,videos,videoWarnings:videoWarnings.slice(0,LIMITS.mediaCount),aspect:w/h,approximate:true,complex});
+  const slideBudget=Math.floor((budget-renderedBytes)/(ids.length-i));let animationFrames=[],animationWarning=animation.warning,src;const states=animation.states;let baseCanvas=null;if(states.length){try{const frameBudget=Math.floor(Math.min(slideBudget,LIMITS.imageBytes)/states.length);if(frameBudget<512)throw Error('保存容量不足');baseCanvas=document.createElement('canvas');baseCanvas.width=canvas.width;baseCanvas.height=canvas.height;baseCanvas.getContext('2d').drawImage(canvas,0,0);const frames=[];for(const state of states){hiddenShapes=state;c.save();c.setTransform(1,0,0,1,0,0);c.drawImage(baseCanvas,0,0);c.restore();await drawTree(doc,rr,path);frames.push(encodeSlide(canvas,frameBudget))}src=frames.pop();animationFrames=frames}catch(e){animationWarning='アニメーションの展開ができないため静止画で表示：'+String(e.message).slice(0,100);hiddenShapes=new Set();if(baseCanvas){c.save();c.setTransform(1,0,0,1,0,0);c.drawImage(baseCanvas,0,0);c.restore()}await drawTree(doc,rr,path);src=encodeSlide(canvas,slideBudget)}finally{if(baseCanvas)baseCanvas.width=baseCanvas.height=0}}else{await drawTree(doc,rr,path);src=encodeSlide(canvas,slideBudget)}if(one(doc,'timing')||one(doc,'transition'))complex=true;renderedBytes+=src.length+animationFrames.reduce((n,f)=>n+f.length,0);results.push({id:crypto.randomUUID(),type:'pptx',title:title.slice(0,200),notes:notes.slice(0,12000),src,animationFrames,animationWarning,sourceGroup:group,sourceName:file.name,sourceIndex:i+1,links:[...links.values()],hotspots,videos,videoWarnings:videoWarnings.slice(0,LIMITS.mediaCount),aspect:w/h,approximate:true,complex});
   canvas.width=canvas.height=0;progress(i+1,ids.length);
  }
  return results;
