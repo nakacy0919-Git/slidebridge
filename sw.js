@@ -1,4 +1,4 @@
-const CACHE='slidebridge-shell-v17';
+const CACHE='slidebridge-shell-v18';
 const shell=['./','./index.html','./app.js','./powerpoint.js','./bounded-zip.js','./security.js','./slidebridge-remote.js','./remote.html','./remote-client.js','./remote-link.js','./controller.html','./controller.js','./pairing.js','./presenter.html','./connect.html','./connect-v15.js','./pairing-v15.js','./drive-sync.js'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(shell.map(p=>new Request(new URL(p,self.registration.scope),{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('slidebridge-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
