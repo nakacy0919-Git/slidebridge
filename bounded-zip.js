@@ -28,7 +28,7 @@ export function inspectZip(buffer){
 }
 export function openBoundedZip(buffer){
  const {entries,bytes}=inspectZip(buffer);
- return {file(name){const entry=entries.get(name);if(!entry||name.endsWith('/'))return null;return {
+ return {file(name){const entry=entries.get(name);if(!entry||name.endsWith('/'))return null;return {size:entry.plain,
   async async(kind){
    const {method,data,compressed,plain}=entry,limit=Math.min(kind==='string'?8*MiB:kind==='media'?LIMITS.mediaBytes:64*MiB,plain);
    if(plain>limit)throw Error('PPTX内の展開対象が大きすぎます');
