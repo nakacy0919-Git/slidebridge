@@ -1,6 +1,6 @@
 
 import {LIMITS,assertProjectSize} from './security.js';
-export const pickerTypes=[{description:'SlideBridge 講演データ',accept:{'application/json':['.slidebridge.json','.json']}}];
+export const pickerTypes=[{description:'SlideBridge 講演データ',accept:{'application/json':['.json']}}];
 export function backupName(name){return (String(name||'presentation').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,120)||'presentation')+'.slidebridge.json'}
 export const fileStamp=f=>({size:f.size,modified:f.lastModified});
 export const sameStamp=(a,b)=>!!a&&!!b&&a.size===b.size&&a.modified===b.modified;
