@@ -1,7 +1,7 @@
 if(window.top!==window.self){document.body.textContent='SlideBridgeは独立したタブで開いてください。';throw Error('Embedded host blocked')}
 
 import {readPptx,drawQR} from "./powerpoint.js";
-import {RemoteHost} from "./pairing.js";
+import {RemoteHost} from "./pairing-v15.js";
 import {LIMITS,safeURL,validateProject,assertProjectSize,encodeSlide} from "./security.js";
 const $=id=>document.getElementById(id), on=(id,event,fn)=>$(id).addEventListener(event,fn);
 const uid=()=>crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
