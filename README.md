@@ -1,4 +1,4 @@
-# SlideBridge 12 — Don't recreate. Extend.
+# SlideBridge 13 — Don't recreate. Extend.
 
 PowerPointの資料作成機能を再開発するのではなく、既存資料を取り込み、Web実演・クリッカー・共有機能を追加する静的プレゼンテーションビューアー。
 
@@ -116,3 +116,9 @@ SlideBridgeの受信処理と任意の連携スクリプトを実装。自作ア
 ## Ver.12 Copeak埋め込み互換
 - Copeak公式の2オリジン（copeak.vercel.app / copeak.pic-speak-story.com）だけに限定し、サイト本来のオリジン、マイク、Storage Access API要求を既定で許可。カメラは禁止、一般サイトは従来の保護モード。権限取消も可能。
 - ブラウザの分割ストレージは別問題であり、Copeak側の教材アクセス許可ボタンから利用者が許可する。対応しない場合は「通常タブ」で直接開く。異なるオリジン・端末の教材は自動同期しない。
+
+## Ver.13 QR自動接続・キャッシュ更新
+- QRを新しい `controller.html` に変更。旧版Service Workerの固定キャッシュを回避するため新しい `controller.js` / `pairing.js` を使用。旧URL・旧モジュールは互換入口として維持。
+- QRの認証情報はURLフラグメントで受け取り、同一タブのsessionStorageだけに最長6時間保持。再読込や一時切断時の自動再接続、明示的な切断時の消去。手動入力は予備として折りたたみ。
+- 認証進行表示・タイムアウト延長・資料転送の再開処理。ネットワーク間のWebRTC通信は保証されず、同一Wi-Fiでも端末間通信を禁止するネットワークでは接続できないことがある。
+- `refresh.html` は旧キャッシュを更新するための一回限りの入口。教材のIndexedDB・localStorageは削除しない。PC側で先に更新し新しいQRを生成すること。

@@ -1,7 +1,7 @@
 if(window.top!==window.self){document.body.textContent='SlideBridgeは独立したタブで開いてください。';throw Error('Embedded host blocked')}
 
 import {readPptx,drawQR} from "./powerpoint.js";
-import {RemoteHost} from "./remote-link.js";
+import {RemoteHost} from "./pairing.js";
 import {LIMITS,safeURL,validateProject,assertProjectSize,encodeSlide} from "./security.js";
 const $=id=>document.getElementById(id), on=(id,event,fn)=>$(id).addEventListener(event,fn);
 const uid=()=>crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
@@ -144,7 +144,7 @@ function onFullscreenState(){const el=document.fullscreenElement||document.webki
 try{autoFullscreen=localStorage.getItem('slidebridge-auto-full')!=='false'}catch{}
 
 try{const v=JSON.parse(localStorage.getItem('slidebridge-keys')||'{}');for(const k of ['next','prev','black'])if(typeof v?.[k]==='string'&&v[k].length<=32)keys[k]=v[k]}catch{}setBusy(true);render();try{db=await dbOpen();const stored=await read('current');if(stored){project=validateProject({format:'slidebridge-v1',...stored},{preserve:true,makeId:uid});render();notify('前回の講演を復元しました');offerRecovery()}}catch(e){notify('端末内保存の復元エラー：'+e.message)}finally{setBusy(false)}
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
 
 function startFromToolbar(i){if(!project.slides.length||busy||presenting||testActive||startingPresentation)return;selected=i;const dual=screen.isExtended===true||(displayDetails?.screens.length||0)>1;if(!dual){start(i);return}const hadPresenter=presenter&&!presenter.closed;if(!hadPresenter){openPresenter()}if(hadPresenter&&!manualDisplay&&chosenScreen){placePresenterWindow();start(i);return}openDisplayManager();if(typeof window.getScreenDetails==='function'&&!displayDetails){startingPresentation=true;detectDisplays().finally(()=>{startingPresentation=false;placePresenterWindow();renderDisplays()})}}
 function clearStageVideos(){for(const {el,url} of stageVideos){el.pause();el.removeAttribute('src');el.load();el.remove();URL.revokeObjectURL(url)}stageVideos.length=0;const b=$('videoPlay');if(b)b.hidden=true}
