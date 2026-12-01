@@ -1,4 +1,4 @@
-# SlideBridge 15 — Don't recreate. Extend.
+# SlideBridge 16 (development) — Don't recreate. Extend.
 
 PowerPointの資料作成機能を再開発するのではなく、既存資料を取り込み、Web実演・クリッカー・共有機能を追加する静的プレゼンテーションビューアー。
 
@@ -130,3 +130,6 @@ SlideBridgeの受信処理と任意の連携スクリプトを実装。自作ア
 ## Ver.15 QR接続・WebRTC経路修正
 - PeerJS 1.5.5標準ICE設定（STUNおよび同ライブラリ提供のTURN中継）を復元。直接接続が失敗した場合は中継専用経路を再試行。外部中継サービスの可用性は保証しない。接続先IDの自動再登録、認証メッセージの再送、QR専用の新しい connect.html を追加。認証鍵は引き続きURLフラグメントのみで渡し、端末内のセッションに保存。認証・通信経路の段階表示を追加。
 - QR周囲の白余白を拡大。既存教材や設定を削除せず、PC側で更新後に新しいQRを読み取る。旧URLも受け付ける。実機・ネットワーク上の通信は未検証。
+
+## Ver.16 (development) クラウド中継
+WebRTCのICE確立が失敗する環境向けに、専用Supabase Realtime Broadcast経由の通信を追加。AES-GCM暗号化・既存のHMAC認証を併用。relay-config.js は未設定で、専用プロジェクトの公開可能キーのみ設定可。既存プロジェクト・DBは変更しない。クラウド上の実通信、遅延、レート制限、暗号化・再送挙動の検証が終わるまで本番有効化しない。
