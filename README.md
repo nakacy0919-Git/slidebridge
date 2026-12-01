@@ -1,4 +1,4 @@
-# SlideBridge 18 — Don't recreate. Extend.
+# SlideBridge 19 — Don't recreate. Extend.
 
 PowerPointの資料作成機能を再開発するのではなく、既存資料を取り込み、Web実演・クリッカー・共有機能を追加する静的プレゼンテーションビューアー。
 
@@ -138,3 +138,7 @@ SlideBridgeの受信処理と任意の連携スクリプトを実装。自作ア
 
 ## Ver.18 大容量PowerPoint
 PPTX元ファイル750MiB、最大1000枚、動画合計750MiB、ZIP展開宣言合計2GiB。PDF元ファイル300MiB、画像保存合計300MiBは維持。必要なZIPエントリをBlobの範囲読み込みで展開。大容量 `.slidebridge` (SBPACK2) は動画をBase64化せず、最大1200MiB。旧 `.slidebridge.json` は450MiB以下で互換読み書き。大きい旧ファイルは元PCで新規保存して移行。端末容量と実ファイルに依存。実機試験は未実施。
+
+## Ver.19 Googleアカウント直接同期
+- AttendFlowと同じ公開OAuthクライアント（同じGitHub Pages生成元）と最小権限 drive.appdata を使用。認証画面に既存のOAuthアプリ名が出る場合がある。別アプリの名簿・出欠データは列挙・読込・変更・削除しない。SlideBridge専用prefixとappPropertiesで対象を限定。Google Drive for desktop不要。アクセストークンはメモリのみ。明示的接続・送信・受信、60秒の任意自動送信。学校の許可アカウントを使用。
+- 大容量バイナリを8MiBずつresumable upload、最終メタデータでサイズ確認。受信後の検証とIndexedDB保存が成功してから現在の講演を切替。履歴を新規ファイルとして保存、既存版の削除や上書きをしない。別PCでの更新を事前確認するが同時送信は分岐する場合がある。履歴はDrive容量を使用。従来の同期フォルダ方式を予備として残す。実際のGoogle認証・API疎通・500MB以上の通信は実機確認が必要。
