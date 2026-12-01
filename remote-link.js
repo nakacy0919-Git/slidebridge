@@ -29,7 +29,7 @@ export class RemoteHost{
    if(m.type==='ping'){this.send({type:'pong',nonce:Number.isSafeInteger(m.nonce)?m.nonce:0});return}
    if(validCommand(m)){if(m.seq<=lastSeq)return;lastSeq=m.seq;const drawing=draw.has(m.action);if(drawing&&['pointer','inkMove'].includes(m.action)){if(now-lastDraw<30)return;lastDraw=now}else if(!drawing){if(now-lastNav<160)return;lastNav=now}
     try{this.command(m);if(!drawing)this.publish()}catch{}return}
-   if(m.type==='thumbnail'&&Number.isInteger(m.index)&&m.index>=0&&m.index<500&&inFlight<4){inFlight++;const index=m.index;Promise.resolve(this.thumbnail(index)).then(src=>{if(!closed&&this.conn===c)this.send({type:'thumbnail',index,src:typeof src==='string'&&src.length<60000?src:null})}).catch(()=>{if(this.conn===c)this.send({type:'thumbnail',index,src:null})}).finally(()=>inFlight--)}
+   if(m.type==='thumbnail'&&Number.isInteger(m.index)&&m.index>=0&&m.index<50000&&inFlight<4){inFlight++;const index=m.index;Promise.resolve(this.thumbnail(index)).then(src=>{if(!closed&&this.conn===c)this.send({type:'thumbnail',index,src:typeof src==='string'&&src.length<60000?src:null})}).catch(()=>{if(this.conn===c)this.send({type:'thumbnail',index,src:null})}).finally(()=>inFlight--)}
    else if(m.type==='sync'&&now-lastNav>=160){lastNav=now;this.publish(true)}
   })
  }

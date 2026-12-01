@@ -1,4 +1,5 @@
 import {openBoundedZip} from './bounded-zip.js';
+import {LIMITS,encodeSlide} from './security.js';
 // Static, local-only PowerPoint importer. Approximate preview; PDF can replace slide images.
 const all=(n,k)=>Array.from(n?.getElementsByTagNameNS('*',k)||[]);
 const one=(n,k)=>all(n,k)[0];
@@ -12,8 +13,8 @@ const relPath=p=>p.replace(/([^/]+)$/,'_rels/$1.rels');
 const xml=s=>{if(s.length>8*1024*1024||/<!\s*(?:DOCTYPE|ENTITY)\b/i.test(s))throw Error('PPTX XMLの安全性チェックに失敗しました');const d=new DOMParser().parseFromString(s,'application/xml');if(d.querySelector('parsererror'))throw Error('PowerPoint XMLを読み取れません');return d};
 const http=s=>{try{const u=new URL(s);return u.protocol==='https:'&&!u.username&&!u.password?u.href:null}catch{return null}};
 async function script(url,name){if(window[name])return window[name];await new Promise((res,rej)=>{const s=document.createElement('script');s.src=url;s.onload=res;s.onerror=()=>rej(Error('ライブラリを読み込めません。通信を確認してください。'));document.head.append(s)});return window[name]}
-export async function readPptx(file,progress=()=>{}){
- if(file.size>150*1024*1024)throw Error('150MB以下のPPTXを使用してください');
+export async function readPptx(file,progress=()=>{},budget=LIMITS.bytes){
+ if(file.size>LIMITS.source)throw Error('300MiB以下のPPTXを使用してください');
  const z=openBoundedZip(await file.arrayBuffer());
  const get=async p=>z.file(p)?xml(await z.file(p).async('string')):null;
  const rels=async p=>new Map(all(await get(relPath(p)),'Relationship').map(r=>[attr(r,'Id'),{target:attr(r,'Target'),type:attr(r,'Type'),external:attr(r,'TargetMode')==='External'}]));
@@ -22,7 +23,7 @@ export async function readPptx(file,progress=()=>{}){
  if(!pres)throw Error('PPTXではありません');
  const sz=one(pres,'sldSz'),w=number(sz,'cx',12192000),h=number(sz,'cy',6858000);
  if(!Number.isFinite(w)||!Number.isFinite(h)||w<10000||h<10000||w>100000000||h>100000000||w/h>10||h/w>10)throw Error('スライドサイズが不正です');
- const ids=all(pres,'sldId');if(!ids.length||ids.length>500)throw Error('1〜500枚のPPTXを使用してください');
+ const ids=all(pres,'sldId');if(!ids.length||ids.length>LIMITS.pptxSlides)throw Error('1〜500枚のPPTXを使用してください');
  const results=[];let renderedBytes=0;const group=crypto.randomUUID(),base=file.name.replace(/\.pptx$/i,'');
  const palette={dk1:'000000',lt1:'FFFFFF',dk2:'223344',lt2:'EEEEEE',accent1:'4472C4',accent2:'ED7D31',accent3:'A5A5A5',accent4:'FFC000',accent5:'5B9BD5',accent6:'70AD47',tx1:'000000',bg1:'FFFFFF',tx2:'223344',bg2:'EEEEEE'};
  const theme=await get('ppt/theme/theme1.xml');for(const t of Array.from(one(theme,'clrScheme')?.children||[])){const v=t.firstElementChild;palette[t.localName]=attr(v,'lastClr',attr(v,'val',palette[t.localName]))}palette.tx1=palette.dk1;palette.bg1=palette.lt1;palette.tx2=palette.dk2;palette.bg2=palette.lt2;
@@ -68,7 +69,7 @@ export async function readPptx(file,progress=()=>{}){
   }}
   if(attr(doc.documentElement,'showMasterSp')!=='0'){if(master)await drawTree(master,mr,mp,true);if(layout)await drawTree(layout,lr,lp,true)}
   await drawTree(doc,rr,path);if(one(doc,'timing')||one(doc,'transition'))complex=true;
-  const src=canvas.toDataURL('image/jpeg',.94);renderedBytes+=src.length;if(renderedBytes>100*1024*1024)throw Error('スライド画像の合計が上限を超えました。資料を分割してください');results.push({id:crypto.randomUUID(),type:'pptx',title:title.slice(0,200),notes:notes.slice(0,12000),src,sourceGroup:group,sourceName:file.name,sourceIndex:i+1,links:[...links.values()],hotspots,aspect:w/h,approximate:true,complex});
+  const src=encodeSlide(canvas,Math.floor((budget-renderedBytes)/(ids.length-i)));renderedBytes+=src.length;results.push({id:crypto.randomUUID(),type:'pptx',title:title.slice(0,200),notes:notes.slice(0,12000),src,sourceGroup:group,sourceName:file.name,sourceIndex:i+1,links:[...links.values()],hotspots,aspect:w/h,approximate:true,complex});
   canvas.width=canvas.height=0;progress(i+1,ids.length);
  }
  return results;

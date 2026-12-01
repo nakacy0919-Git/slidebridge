@@ -1,10 +1,11 @@
 // Minimal bounded OOXML ZIP reader. No extraction to filesystem, no ZIP64 or encrypted files.
+import {LIMITS} from './security.js';
 const MiB=1024*1024;
 export function inspectZip(buffer){
  const v=new DataView(buffer), bytes=new Uint8Array(buffer),n=v.byteLength;
  const fail=()=>{throw Error('PPTXのZIP構造が不正か、対応上限を超えています')};
  const u16=o=>v.getUint16(o,true),u32=o=>v.getUint32(o,true);
- if(n<22||n>150*MiB)fail();
+ if(n<22||n>LIMITS.source)fail();
  let end=-1;for(let p=n-22;p>=Math.max(0,n-65557);p--){if(u32(p)===0x06054b50&&p+22+u16(p+20)===n){end=p;break}}
  if(end<0||u16(end+4)||u16(end+6)||u16(end+8)!==u16(end+10))fail();
  const count=u16(end+10),size=u32(end+12),start=u32(end+16);
@@ -13,8 +14,8 @@ export function inspectZip(buffer){
  for(let i=0;i<count;i++){
   if(p+46>end||u32(p)!==0x02014b50)fail();
   const flags=u16(p+8),method=u16(p+10),compressed=u32(p+20),plain=u32(p+24),nameLen=u16(p+28),extra=u16(p+30),comment=u16(p+32),disk=u16(p+34),offset=u32(p+42);
-  if(p+46+nameLen+extra+comment>end||!nameLen||disk||flags&0x41||![0,8].includes(method)||compressed===0xffffffff||plain===0xffffffff||offset===0xffffffff||plain>64*MiB||compressed>150*MiB||plain>Math.max(compressed*1000,4*MiB))fail();
-  total+=plain;if(total>512*MiB)fail();
+  if(p+46+nameLen+extra+comment>end||!nameLen||disk||flags&0x41||![0,8].includes(method)||compressed===0xffffffff||plain===0xffffffff||offset===0xffffffff||plain>LIMITS.source||compressed>LIMITS.source||plain>Math.max(compressed*1000,4*MiB))fail();
+  total+=plain;if(total>1024*MiB)fail();
   const name=decoder.decode(bytes.subarray(p+46,p+46+nameLen));
   if(name.length>1024||name.startsWith('/')||name.includes('\\')||name.includes('\0')||name.split('/').some(x=>x==='..'||x==='.')||entries.has(name))fail();
   if(offset+30>start||u32(offset)!==0x04034b50||u16(offset+6)!==flags||u16(offset+8)!==method)fail();
@@ -29,8 +30,8 @@ export function openBoundedZip(buffer){
  const {entries,bytes}=inspectZip(buffer);
  return {file(name){const entry=entries.get(name);if(!entry||name.endsWith('/'))return null;return {
   async async(kind){
-   const {method,data,compressed,plain}=entry,limit=kind==='string'?Math.min(8*MiB,plain):plain;
-   if(plain>limit)throw Error('PPTX内のXMLが大きすぎます');
+   const {method,data,compressed,plain}=entry,limit=Math.min(kind==='string'?8*MiB:64*MiB,plain);
+   if(plain>limit)throw Error('PPTX内の展開対象が大きすぎます');
    let out;
    if(method===0)out=bytes.slice(data,data+compressed);
    else{

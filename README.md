@@ -1,4 +1,4 @@
-# SlideBridge 7 — Don't recreate. Extend.
+# SlideBridge 8 — Don't recreate. Extend.
 
 PowerPointの資料作成機能を再開発するのではなく、既存資料を取り込み、Web実演・クリッカー・共有機能を追加する静的プレゼンテーションビューアー。
 
@@ -93,3 +93,9 @@ SlideBridgeの受信処理と任意の連携スクリプトを実装。自作ア
 - オフライン：アプリの全モジュールをバージョン単位でキャッシュ。ブラウザのキャッシュ更新後に使う。
 - 検証：GitHub上のソースを取得し、全JSの構文・HTMLのID・モジュール依存・オフラインキャッシュ対象の照合、模擬ブラウザ環境で20項目の回帰確認を実施。追加のNode回帰テストは tests/security.test.mjs に保存（Node 22以上で `node --experimental-default-type=module --test tests/security.test.mjs`）。このNodeテストファイルそのものは今回未実行。
 - 残る確認事項：GitHub Pages実動作、Windows/iPad、実際のPowerPoint/PDF、物理プロジェクター、学校や会場Wi-Fi、WebRTCのNAT/TURN、埋め込み先の互換性。CDN配信依存は残り、SRIまたは自前配信による全依存の完全性検証は未実装。第三者による侵入試験は未実施。脆弱性が一切ないことは保証しない。
+
+
+## Ver.8 大容量資料対応
+- PDFの固定ページ数上限を撤廃。PDF・PPTXの元ファイルは300MiBまで。保存画像の合計上限は100MiBから300MiBへ、JSONバックアップ読込は384MiBへ変更。
+- PDF/PPTXをページ単位で変換し、残りの保存予算に応じてJPEG品質・必要時の解像度を自動調整。実際の端末メモリ、IndexedDB空き容量、画像1枚20MiB等の安全上限は残る。PPTXの500枚制限は変更しない。PPTXのZIP展開宣言サイズ合計1GiB、未使用エントリの宣言サイズ最大300MiB、実際の個別展開最大64MiB（XMLは8MiB）を維持・設定。iPad同期のメタデータ安全上限は50,000枚。
+- 500ページ超のPDF保存データと再読込、画像圧縮、容量上限の回帰テストを追加。実ファイルと実機の検証は別途必要。Copeak等のWeb実演挙動は変更しない。
